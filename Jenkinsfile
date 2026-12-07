@@ -76,6 +76,48 @@ pipeline {
             }
         }
 
+        		stage('Python Dependency Installation') {
+    steps {
+        sh '''
+            set -e
+
+            echo "======================================"
+            echo "PYTHON ENVIRONMENT CONFIGURATION"
+            echo "======================================"
+
+            cd App1/backend
+
+            UV=/home/devsecops-agent/.local/bin/uv
+
+            echo "Installing Python 3.12..."
+
+            $UV python install 3.12
+
+            echo "Creating Python virtual environment..."
+
+            rm -rf .venv
+
+            $UV venv --python 3.12 .venv
+
+            echo "Checking Python version..."
+
+            .venv/bin/python --version
+
+            echo "Installing Python dependencies..."
+
+            $UV pip install --python .venv/bin/python --upgrade pip
+
+            $UV pip install --python .venv/bin/python -r requirements.txt
+
+            echo "Verifying FastAPI..."
+
+            .venv/bin/python -c "import fastapi, pydantic, sqlalchemy; print('Python dependencies installed successfully')"
+
+            echo "Python environment setup completed."
+        '''
+    }
+}
+
         stage('03 - Gitleaks Secret Scan') {
             steps {
                 sh '''
