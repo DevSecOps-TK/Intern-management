@@ -14,7 +14,7 @@ pipeline {
     environment {
 
         // GitHub repository details
-        GITHUB_REPO = 'aaaaaa/aaaa'
+        GITHUB_REPO = 'git@github.com:DevSecOps-TK/Intern-management.git'
         GITHUB_BRANCH = 'main'
 
         // Permanent report storage on Jenkins agent
