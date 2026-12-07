@@ -379,7 +379,7 @@ pipeline {
                         echo "Running Legitify repository scan..."
 
                         "${LEGITIFY}" analyze \
-                            --repo "${GITHUB_REPO}" \
+                            --repo "DevSecOps-TK/Intern-management" \
                             --namespace repository \
                             --output-format json \
                             --output-file "${REPORT_DIR}/legitify.json" \
