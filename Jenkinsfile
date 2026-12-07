@@ -117,7 +117,7 @@ pipeline {
             steps {
                 withCredentials([
                     string(
-                        credentialsId: 'snyk-tokrn',
+                        credentialsId: 'snyk-token',
                         variable: 'SNYK_TOKEN'
                     )
                 ]) {
