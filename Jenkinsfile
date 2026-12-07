@@ -63,7 +63,7 @@ pipeline {
                         $class: 'GitSCM',
                         branches: [[name: "*/${GITHUB_BRANCH}"]],
                         userRemoteConfigs: [[
-                            url: "git@github.com:${GITHUB_REPO}.git",
+                            url: ${GITHUB_REPO},
                             credentialsId: 'github-ssh'
                         ]]
                     ])
