@@ -114,50 +114,81 @@ pipeline {
         }
 
         stage('04 - Snyk Dependency Scan') {
-            steps {
-                withCredentials([
-                    string(
-                        credentialsId: 'snyk-token',
-                        variable: 'SNYK_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        set -eu
+    steps {
+        withCredentials([
+            string(
+                credentialsId: 'snyk-token',
+                variable: 'SNYK_TOKEN'
+            )
+        ]) {
+            sh '''
+                set -eu
 
-                        APP_DIR="${WORKSPACE}/App1"
-                        REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+                APP_DIR="${WORKSPACE}/App1"
+                BACKEND_DIR="${APP_DIR}/backend"
+                REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                        echo "Running Snyk dependency scan..."
+                mkdir -p "${REPORT_DIR}"
 
-                        cd "${APP_DIR}"
+                echo "=========================================="
+                echo "SNYK DEPENDENCY SCAN"
+                echo "=========================================="
 
-                        set +e
+                echo "Preparing Python environment..."
 
-                        "${SNYK}" test \
-                            --all-projects \
-                            --fail-fast \
-                            --detection-depth=5 \
-                            --exclude=.git,node_modules,.next \
-                            --json-file-output="${REPORT_DIR}/snyk.json"
+                cd "${BACKEND_DIR}"
 
-                        RC=$?
+                # Create Python virtual environment
+                python3 -m venv .venv
 
-                        set -e
+                # Activate virtual environment
+                . .venv/bin/activate
 
-                        if [ "${RC}" -eq 0 ]; then
-                            echo "Snyk completed: no vulnerabilities found."
-                        elif [ "${RC}" -eq 1 ]; then
-                            echo "Snyk completed: vulnerabilities found. Check report."
-                        else
-                            echo "Snyk scan failed with exit code ${RC}."
-                            exit "${RC}"
-                        fi
+                # Upgrade pip
+                python -m pip install --upgrade pip
 
-                        test -s "${REPORT_DIR}/snyk.json"
-                    '''
-                }
-            }
+                # Install backend dependencies
+                pip install -r requirements.txt
+
+                echo "Python dependencies installed successfully."
+
+                echo "Running Snyk dependency scan..."
+
+                cd "${APP_DIR}"
+
+                set +e
+
+                "${SNYK}" test \
+                    --all-projects \
+                    --fail-fast \
+                    --detection-depth=5 \
+                    --exclude=.git,node_modules,.next,.venv \
+                    --command=python \
+                    --json-file-output="${REPORT_DIR}/snyk.json"
+
+                RC=$?
+
+                set -e
+
+                if [ "${RC}" -eq 0 ]; then
+                    echo "Snyk completed: no vulnerabilities found."
+
+                elif [ "${RC}" -eq 1 ]; then
+                    echo "Snyk completed: vulnerabilities found. Check report."
+
+                else
+                    echo "Snyk scan failed with exit code ${RC}."
+                    exit "${RC}"
+                fi
+
+                test -s "${REPORT_DIR}/snyk.json"
+
+                echo "Snyk JSON report generated successfully."
+                echo "Report: ${REPORT_DIR}/snyk.json"
+            '''
         }
+    }
+}
 
         stage('05 - Fortify SAST') {
             steps {
