@@ -1,0 +1,380 @@
+
+pipeline {
+
+    agent {
+        label 'ubuntu-agent'
+    }
+
+    options {
+        timestamps()
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+    }
+
+    environment {
+
+        // GitHub repository details
+        GITHUB_REPO = 'aaaaaa/aaaa'
+        GITHUB_BRANCH = 'main'
+
+        // Permanent report storage on Jenkins agent
+        REPORT_ROOT = '/opt/devsecops/reports/App1'
+
+        // Tool locations
+        FORTIFY_HOME = '/opt/Fortify/bin'
+        GITLEAKS = '/usr/local/bin/gitleaks'
+        SNYK = '/usr/local/bin/snyk'
+        SYFT = '/usr/local/bin/syft'
+        LEGITIFY = '/usr/local/bin/legitify'
+        TRIVY = '/usr/bin/trivy'
+        DOCKER = '/usr/bin/docker'
+
+        // Unique Fortify build identifier per Jenkins build
+        FORTIFY_BUILD_ID = "App1-${BUILD_NUMBER}"
+    }
+
+    stages {
+
+        stage('01 - Prepare Workspace and Reports') {
+            steps {
+                cleanWs()
+
+                sh '''
+                    set -eu
+
+                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+
+                    mkdir -p "${REPORT_DIR}"
+
+                    echo "Report directory:"
+                    echo "${REPORT_DIR}"
+
+                    test -w "${REPORT_DIR}"
+
+                    echo "Report directory is ready."
+                '''
+            }
+        }
+
+        stage('02 - GitHub Checkout') {
+            steps {
+                dir('App1') {
+                    checkout([
+                        $class: 'GitSCM',
+                        branches: [[name: "*/${GITHUB_BRANCH}"]],
+                        userRemoteConfigs: [[
+                            url: "git@github.com:${GITHUB_REPO}.git",
+                            credentialsId: 'github-ssh'
+                        ]]
+                    ])
+                }
+
+                sh '''
+                    echo "Checkout completed."
+                    ls -la "${WORKSPACE}/App1"
+                '''
+            }
+        }
+
+        stage('03 - Gitleaks Secret Scan') {
+            steps {
+                sh '''
+                    set -eu
+
+                    APP_DIR="${WORKSPACE}/App1"
+                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+
+                    echo "Running Gitleaks..."
+
+                    set +e
+
+                    "${GITLEAKS}" detect \
+                        --source "${APP_DIR}" \
+                        --report-format json \
+                        --report-path "${REPORT_DIR}/gitleaks.json" \
+                        --exit-code 1 \
+                        --no-banner
+
+                    RC=$?
+
+                    set -e
+
+                    if [ "${RC}" -eq 0 ]; then
+                        echo "Gitleaks completed: no leaks detected."
+                    elif [ "${RC}" -eq 1 ]; then
+                        echo "Gitleaks completed: secrets detected. Check report."
+                    else
+                        echo "Gitleaks execution failed with exit code ${RC}."
+                        exit "${RC}"
+                    fi
+
+                    test -f "${REPORT_DIR}/gitleaks.json"
+                '''
+            }
+        }
+
+        stage('04 - Snyk Dependency Scan') {
+            steps {
+                withCredentials([
+                    string(
+                        credentialsId: 'snyk-tokrn',
+                        variable: 'SNYK_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        APP_DIR="${WORKSPACE}/App1"
+                        REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+
+                        echo "Running Snyk dependency scan..."
+
+                        cd "${APP_DIR}"
+
+                        set +e
+
+                        "${SNYK}" test \
+                            --all-projects \
+                            --fail-fast \
+                            --detection-depth=5 \
+                            --exclude=.git,node_modules,.next \
+                            --json-file-output="${REPORT_DIR}/snyk.json"
+
+                        RC=$?
+
+                        set -e
+
+                        if [ "${RC}" -eq 0 ]; then
+                            echo "Snyk completed: no vulnerabilities found."
+                        elif [ "${RC}" -eq 1 ]; then
+                            echo "Snyk completed: vulnerabilities found. Check report."
+                        else
+                            echo "Snyk scan failed with exit code ${RC}."
+                            exit "${RC}"
+                        fi
+
+                        test -s "${REPORT_DIR}/snyk.json"
+                    '''
+                }
+            }
+        }
+
+        stage('05 - Fortify SAST') {
+            steps {
+                sh '''
+                    set -eu
+
+                    APP_DIR="${WORKSPACE}/App1"
+                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+                    FPR_FILE="${REPORT_DIR}/fortify.fpr"
+
+                    echo "Running Fortify SAST..."
+
+                    cd "${APP_DIR}"
+
+                    echo "Cleaning previous Fortify build data..."
+
+                    "${FORTIFY_HOME}/sourceanalyzer" \
+                        -b "${FORTIFY_BUILD_ID}" \
+                        -clean
+
+                    echo "Translating source code..."
+
+                    "${FORTIFY_HOME}/sourceanalyzer" \
+                        -b "${FORTIFY_BUILD_ID}" \
+                        .
+
+                    echo "Starting Fortify scan..."
+
+                    "${FORTIFY_HOME}/sourceanalyzer" \
+                        -b "${FORTIFY_BUILD_ID}" \
+                        -scan \
+                        -f "${FPR_FILE}"
+
+                    test -s "${FPR_FILE}"
+
+                    echo "Fortify report generated:"
+                    echo "${FPR_FILE}"
+                '''
+            }
+        }
+
+        stage('06 - Docker Image Build') {
+            steps {
+                sh '''
+                    set -eu
+
+                    APP_DIR="${WORKSPACE}/App1"
+
+                    BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
+                    FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
+
+                    echo "Building backend Docker image..."
+
+                    "${DOCKER}" build \
+                        -t "${BACKEND_IMAGE}" \
+                        "${APP_DIR}/backend"
+
+                    echo "Building frontend Docker image..."
+
+                    "${DOCKER}" build \
+                        -t "${FRONTEND_IMAGE}" \
+                        "${APP_DIR}/frontend"
+
+                    echo "Docker images built successfully."
+
+                    "${DOCKER}" images
+                '''
+            }
+        }
+
+        stage('07 - Trivy Image Scan') {
+            steps {
+                sh '''
+                    set -eu
+
+                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+
+                    BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
+                    FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
+
+                    echo "Scanning backend image..."
+
+                    "${TRIVY}" image \
+                        --format json \
+                        --output "${REPORT_DIR}/trivy-backend.json" \
+                        --exit-code 0 \
+                        "${BACKEND_IMAGE}"
+
+                    echo "Scanning frontend image..."
+
+                    "${TRIVY}" image \
+                        --format json \
+                        --output "${REPORT_DIR}/trivy-frontend.json" \
+                        --exit-code 0 \
+                        "${FRONTEND_IMAGE}"
+
+                    test -s "${REPORT_DIR}/trivy-backend.json"
+                    test -s "${REPORT_DIR}/trivy-frontend.json"
+
+                    echo "Trivy scans completed."
+                '''
+            }
+        }
+
+        stage('08 - Syft SBOM Generation') {
+            steps {
+                sh '''
+                    set -eu
+
+                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+
+                    BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
+                    FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
+
+                    echo "Generating backend SBOM..."
+
+                    "${SYFT}" "${BACKEND_IMAGE}" \
+                        -o "cyclonedx-json=${REPORT_DIR}/syft-backend-sbom.json"
+
+                    echo "Generating frontend SBOM..."
+
+                    "${SYFT}" "${FRONTEND_IMAGE}" \
+                        -o "cyclonedx-json=${REPORT_DIR}/syft-frontend-sbom.json"
+
+                    test -s "${REPORT_DIR}/syft-backend-sbom.json"
+                    test -s "${REPORT_DIR}/syft-frontend-sbom.json"
+
+                    echo "SBOM reports generated."
+                '''
+            }
+        }
+
+        stage('09 - Legitify Repository Scan') {
+            steps {
+                withCredentials([
+                    string(
+                        credentialsId: 'legitify-token',
+                        variable: 'SCM_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+
+                        echo "Running Legitify repository scan..."
+
+                        "${LEGITIFY}" analyze \
+                            --repo "${GITHUB_REPO}" \
+                            --namespace repository \
+                            --output-format json \
+                            --output-file "${REPORT_DIR}/legitify.json" \
+                            --error-file "${REPORT_DIR}/legitify-error.log"
+
+                        test -s "${REPORT_DIR}/legitify.json"
+
+                        echo "Legitify scan completed."
+                    '''
+                }
+            }
+        }
+
+        stage('10 - Report Verification') {
+            steps {
+                sh '''
+                    set -eu
+
+                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+
+                    echo "======================================"
+                    echo "REPORTS GENERATED FOR BUILD ${BUILD_NUMBER}"
+                    echo "======================================"
+
+                    ls -lh "${REPORT_DIR}"
+
+                    echo ""
+                    echo "Checking expected reports..."
+
+                    for report in \
+                        gitleaks.json \
+                        snyk.json \
+                        fortify.fpr \
+                        trivy-backend.json \
+                        trivy-frontend.json \
+                        syft-backend-sbom.json \
+                        syft-frontend-sbom.json \
+                        legitify.json
+                    do
+                        if [ ! -s "${REPORT_DIR}/${report}" ]; then
+                            echo "Missing or empty report: ${report}"
+                            exit 1
+                        fi
+
+                        echo "OK: ${report}"
+                    done
+
+                    echo ""
+                    echo "All expected reports are present."
+                    echo "Location: ${REPORT_DIR}"
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "DevSecOps CI pipeline completed successfully."
+            echo "Reports are stored in the permanent agent report directory."
+        }
+
+        failure {
+            echo "DevSecOps CI pipeline failed. Check the Jenkins console output."
+            echo "Reports generated before the failure are retained."
+        }
+
+        always {
+            echo "Build ${BUILD_NUMBER} finished."
+        }
+    }
+}
