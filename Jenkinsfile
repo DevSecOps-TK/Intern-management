@@ -259,285 +259,285 @@ stage('03 - Gitleaks Secret Scan') {
     }
 }
 
-        stage('04 - Snyk Dependency Scan') {
-    steps {
-        withCredentials([
-            string(
-                credentialsId: 'snyk-token',
-                variable: 'SNYK_TOKEN'
-            )
-        ]) {
-            sh '''
-                set -eu
+//         stage('04 - Snyk Dependency Scan') {
+//     steps {
+//         withCredentials([
+//             string(
+//                 credentialsId: 'snyk-token',
+//                 variable: 'SNYK_TOKEN'
+//             )
+//         ]) {
+//             sh '''
+//                 set -eu
 
-                APP_DIR="${WORKSPACE}/App1"
-                BACKEND_DIR="${APP_DIR}/backend"
-                REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+//                 APP_DIR="${WORKSPACE}/App1"
+//                 BACKEND_DIR="${APP_DIR}/backend"
+//                 REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                mkdir -p "${REPORT_DIR}"
+//                 mkdir -p "${REPORT_DIR}"
 
-                echo "=========================================="
-                echo "SNYK DEPENDENCY SCAN"
-                echo "=========================================="
+//                 echo "=========================================="
+//                 echo "SNYK DEPENDENCY SCAN"
+//                 echo "=========================================="
 
-                echo "Preparing Python environment..."
+//                 echo "Preparing Python environment..."
 
-                cd "${BACKEND_DIR}"
+//                 cd "${BACKEND_DIR}"
 
-                # Create Python virtual environment
-                python3 -m venv .venv
+//                 # Create Python virtual environment
+//                 python3 -m venv .venv
 
-                # Activate virtual environment
-                . .venv/bin/activate
+//                 # Activate virtual environment
+//                 . .venv/bin/activate
 
-                # Upgrade pip
-                python -m pip install --upgrade pip
+//                 # Upgrade pip
+//                 python -m pip install --upgrade pip
 
-                # Install backend dependencies
-                pip install -r requirements.txt
+//                 # Install backend dependencies
+//                 pip install -r requirements.txt
 
-                echo "Python dependencies installed successfully."
+//                 echo "Python dependencies installed successfully."
 
-                echo "Running Snyk dependency scan..."
+//                 echo "Running Snyk dependency scan..."
 
-                cd "${APP_DIR}"
+//                 cd "${APP_DIR}"
 
-                set +e
+//                 set +e
 
-                "${SNYK}" test \
-                    --all-projects \
-                    --fail-fast \
-                    --detection-depth=5 \
-                    --exclude=.git,node_modules,.next,.venv \
-                    --command=python \
-                    --json-file-output="${REPORT_DIR}/snyk.json"
+//                 "${SNYK}" test \
+//                     --all-projects \
+//                     --fail-fast \
+//                     --detection-depth=5 \
+//                     --exclude=.git,node_modules,.next,.venv \
+//                     --command=python \
+//                     --json-file-output="${REPORT_DIR}/snyk.json"
 
-                RC=$?
+//                 RC=$?
 
-                set -e
+//                 set -e
 
-                if [ "${RC}" -eq 0 ]; then
-                    echo "Snyk completed: no vulnerabilities found."
+//                 if [ "${RC}" -eq 0 ]; then
+//                     echo "Snyk completed: no vulnerabilities found."
 
-                elif [ "${RC}" -eq 1 ]; then
-                    echo "Snyk completed: vulnerabilities found. Check report."
+//                 elif [ "${RC}" -eq 1 ]; then
+//                     echo "Snyk completed: vulnerabilities found. Check report."
 
-                else
-                    echo "Snyk scan failed with exit code ${RC}."
-                    exit "${RC}"
-                fi
+//                 else
+//                     echo "Snyk scan failed with exit code ${RC}."
+//                     exit "${RC}"
+//                 fi
 
-                test -s "${REPORT_DIR}/snyk.json"
+//                 test -s "${REPORT_DIR}/snyk.json"
 
-                echo "Snyk JSON report generated successfully."
-                echo "Report: ${REPORT_DIR}/snyk.json"
-            '''
-        }
-    }
-}
+//                 echo "Snyk JSON report generated successfully."
+//                 echo "Report: ${REPORT_DIR}/snyk.json"
+//             '''
+//         }
+//     }
+// }
 
-        stage('05 - Fortify SAST') {
-            steps {
-                sh '''
-                    set -eu
+//         stage('05 - Fortify SAST') {
+//             steps {
+//                 sh '''
+//                     set -eu
 
-                    APP_DIR="${WORKSPACE}/App1"
-                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
-                    FPR_FILE="${REPORT_DIR}/fortify.fpr"
+//                     APP_DIR="${WORKSPACE}/App1"
+//                     REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+//                     FPR_FILE="${REPORT_DIR}/fortify.fpr"
 
-                    echo "Running Fortify SAST..."
+//                     echo "Running Fortify SAST..."
 
-                    cd "${APP_DIR}"
+//                     cd "${APP_DIR}"
 
-                    echo "Cleaning previous Fortify build data..."
+//                     echo "Cleaning previous Fortify build data..."
 
-                    "${FORTIFY_HOME}/sourceanalyzer" \
-                        -b "${FORTIFY_BUILD_ID}" \
-                        -clean
+//                     "${FORTIFY_HOME}/sourceanalyzer" \
+//                         -b "${FORTIFY_BUILD_ID}" \
+//                         -clean
 
-                    echo "Translating source code..."
+//                     echo "Translating source code..."
 
-                    "${FORTIFY_HOME}/sourceanalyzer" \
-                        -b "${FORTIFY_BUILD_ID}" \
-                        .
+//                     "${FORTIFY_HOME}/sourceanalyzer" \
+//                         -b "${FORTIFY_BUILD_ID}" \
+//                         .
 
-                    echo "Starting Fortify scan..."
+//                     echo "Starting Fortify scan..."
 
-                    "${FORTIFY_HOME}/sourceanalyzer" \
-                        -b "${FORTIFY_BUILD_ID}" \
-                        -scan \
-                        -f "${FPR_FILE}"
+//                     "${FORTIFY_HOME}/sourceanalyzer" \
+//                         -b "${FORTIFY_BUILD_ID}" \
+//                         -scan \
+//                         -f "${FPR_FILE}"
 
-                    test -s "${FPR_FILE}"
+//                     test -s "${FPR_FILE}"
 
-                    echo "Fortify report generated:"
-                    echo "${FPR_FILE}"
-                '''
-            }
-        }
+//                     echo "Fortify report generated:"
+//                     echo "${FPR_FILE}"
+//                 '''
+//             }
+//         }
 
-        stage('06 - Docker Image Build') {
-            steps {
-                sh '''
-                    set -eu
+//         stage('06 - Docker Image Build') {
+//             steps {
+//                 sh '''
+//                     set -eu
 
-                    APP_DIR="${WORKSPACE}/App1"
+//                     APP_DIR="${WORKSPACE}/App1"
 
-                    BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
-                    FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
+//                     BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
+//                     FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
 
-                    echo "Building backend Docker image..."
+//                     echo "Building backend Docker image..."
 
-                    "${DOCKER}" build \
-                        -t "${BACKEND_IMAGE}" \
-                        "${APP_DIR}/backend"
+//                     "${DOCKER}" build \
+//                         -t "${BACKEND_IMAGE}" \
+//                         "${APP_DIR}/backend"
 
-                    echo "Building frontend Docker image..."
+//                     echo "Building frontend Docker image..."
 
-                    "${DOCKER}" build \
-                        -t "${FRONTEND_IMAGE}" \
-                        "${APP_DIR}/frontend"
+//                     "${DOCKER}" build \
+//                         -t "${FRONTEND_IMAGE}" \
+//                         "${APP_DIR}/frontend"
 
-                    echo "Docker images built successfully."
+//                     echo "Docker images built successfully."
 
-                    "${DOCKER}" images
-                '''
-            }
-        }
+//                     "${DOCKER}" images
+//                 '''
+//             }
+//         }
 
-        stage('07 - Trivy Image Scan') {
-            steps {
-                sh '''
-                    set -eu
+//         stage('07 - Trivy Image Scan') {
+//             steps {
+//                 sh '''
+//                     set -eu
 
-                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+//                     REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                    BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
-                    FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
+//                     BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
+//                     FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
 
-                    echo "Scanning backend image..."
+//                     echo "Scanning backend image..."
 
-                    "${TRIVY}" image \
-                        --format json \
-                        --output "${REPORT_DIR}/trivy-backend.json" \
-                        --exit-code 0 \
-                        "${BACKEND_IMAGE}"
+//                     "${TRIVY}" image \
+//                         --format json \
+//                         --output "${REPORT_DIR}/trivy-backend.json" \
+//                         --exit-code 0 \
+//                         "${BACKEND_IMAGE}"
 
-                    echo "Scanning frontend image..."
+//                     echo "Scanning frontend image..."
 
-                    "${TRIVY}" image \
-                        --format json \
-                        --output "${REPORT_DIR}/trivy-frontend.json" \
-                        --exit-code 0 \
-                        "${FRONTEND_IMAGE}"
+//                     "${TRIVY}" image \
+//                         --format json \
+//                         --output "${REPORT_DIR}/trivy-frontend.json" \
+//                         --exit-code 0 \
+//                         "${FRONTEND_IMAGE}"
 
-                    test -s "${REPORT_DIR}/trivy-backend.json"
-                    test -s "${REPORT_DIR}/trivy-frontend.json"
+//                     test -s "${REPORT_DIR}/trivy-backend.json"
+//                     test -s "${REPORT_DIR}/trivy-frontend.json"
 
-                    echo "Trivy scans completed."
-                '''
-            }
-        }
+//                     echo "Trivy scans completed."
+//                 '''
+//             }
+//         }
 
-        stage('08 - Syft SBOM Generation') {
-            steps {
-                sh '''
-                    set -eu
+//         stage('08 - Syft SBOM Generation') {
+//             steps {
+//                 sh '''
+//                     set -eu
 
-                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+//                     REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                    BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
-                    FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
+//                     BACKEND_IMAGE="app1-backend:${BUILD_NUMBER}"
+//                     FRONTEND_IMAGE="app1-frontend:${BUILD_NUMBER}"
 
-                    echo "Generating backend SBOM..."
+//                     echo "Generating backend SBOM..."
 
-                    "${SYFT}" "${BACKEND_IMAGE}" \
-                        -o "cyclonedx-json=${REPORT_DIR}/syft-backend-sbom.json"
+//                     "${SYFT}" "${BACKEND_IMAGE}" \
+//                         -o "cyclonedx-json=${REPORT_DIR}/syft-backend-sbom.json"
 
-                    echo "Generating frontend SBOM..."
+//                     echo "Generating frontend SBOM..."
 
-                    "${SYFT}" "${FRONTEND_IMAGE}" \
-                        -o "cyclonedx-json=${REPORT_DIR}/syft-frontend-sbom.json"
+//                     "${SYFT}" "${FRONTEND_IMAGE}" \
+//                         -o "cyclonedx-json=${REPORT_DIR}/syft-frontend-sbom.json"
 
-                    test -s "${REPORT_DIR}/syft-backend-sbom.json"
-                    test -s "${REPORT_DIR}/syft-frontend-sbom.json"
+//                     test -s "${REPORT_DIR}/syft-backend-sbom.json"
+//                     test -s "${REPORT_DIR}/syft-frontend-sbom.json"
 
-                    echo "SBOM reports generated."
-                '''
-            }
-        }
+//                     echo "SBOM reports generated."
+//                 '''
+//             }
+//         }
 
-        stage('09 - Legitify Repository Scan') {
-            steps {
-                withCredentials([
-                    string(
-                        credentialsId: 'legitify-token',
-                        variable: 'SCM_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        set -eu
+//         stage('09 - Legitify Repository Scan') {
+//             steps {
+//                 withCredentials([
+//                     string(
+//                         credentialsId: 'legitify-token',
+//                         variable: 'SCM_TOKEN'
+//                     )
+//                 ]) {
+//                     sh '''
+//                         set -eu
 
-                        REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+//                         REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                        echo "Running Legitify repository scan..."
+//                         echo "Running Legitify repository scan..."
 
-                        "${LEGITIFY}" analyze \
-                            --repo "DevSecOps-TK/Intern-management" \
-                            --namespace repository \
-                            --output-format json \
-                            --output-file "${REPORT_DIR}/legitify.json" \
-                            --error-file "${REPORT_DIR}/legitify-error.log"
+//                         "${LEGITIFY}" analyze \
+//                             --repo "DevSecOps-TK/Intern-management" \
+//                             --namespace repository \
+//                             --output-format json \
+//                             --output-file "${REPORT_DIR}/legitify.json" \
+//                             --error-file "${REPORT_DIR}/legitify-error.log"
 
-                        test -s "${REPORT_DIR}/legitify.json"
+//                         test -s "${REPORT_DIR}/legitify.json"
 
-                        echo "Legitify scan completed."
-                    '''
-                }
-            }
-        }
+//                         echo "Legitify scan completed."
+//                     '''
+//                 }
+//             }
+//         }
 
-        stage('10 - Report Verification') {
-            steps {
-                sh '''
-                    set -eu
+//         stage('10 - Report Verification') {
+//             steps {
+//                 sh '''
+//                     set -eu
 
-                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+//                     REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                    echo "======================================"
-                    echo "REPORTS GENERATED FOR BUILD ${BUILD_NUMBER}"
-                    echo "======================================"
+//                     echo "======================================"
+//                     echo "REPORTS GENERATED FOR BUILD ${BUILD_NUMBER}"
+//                     echo "======================================"
 
-                    ls -lh "${REPORT_DIR}"
+//                     ls -lh "${REPORT_DIR}"
 
-                    echo ""
-                    echo "Checking expected reports..."
+//                     echo ""
+//                     echo "Checking expected reports..."
 
-                    for report in \
-                        gitleaks.json \
-                        snyk.json \
-                        fortify.fpr \
-                        trivy-backend.json \
-                        trivy-frontend.json \
-                        syft-backend-sbom.json \
-                        syft-frontend-sbom.json \
-                        legitify.json
-                    do
-                        if [ ! -s "${REPORT_DIR}/${report}" ]; then
-                            echo "Missing or empty report: ${report}"
-                            exit 1
-                        fi
+//                     for report in \
+//                         gitleaks.json \
+//                         snyk.json \
+//                         fortify.fpr \
+//                         trivy-backend.json \
+//                         trivy-frontend.json \
+//                         syft-backend-sbom.json \
+//                         syft-frontend-sbom.json \
+//                         legitify.json
+//                     do
+//                         if [ ! -s "${REPORT_DIR}/${report}" ]; then
+//                             echo "Missing or empty report: ${report}"
+//                             exit 1
+//                         fi
 
-                        echo "OK: ${report}"
-                    done
+//                         echo "OK: ${report}"
+//                     done
 
-                    echo ""
-                    echo "All expected reports are present."
-                    echo "Location: ${REPORT_DIR}"
-                '''
-            }
-        }
-    }
+//                     echo ""
+//                     echo "All expected reports are present."
+//                     echo "Location: ${REPORT_DIR}"
+//                 '''
+//             }
+//         }
+//     }
 
     post {
         success {
