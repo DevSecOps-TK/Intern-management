@@ -65,7 +65,16 @@ pipeline {
                         userRemoteConfigs: [[
                             url: GITHUB_REPO,
                             credentialsId: 'github-ssh'
-                        ]]
+                            refspec: '+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*'
+                        ]],
+                        extensions: [
+                            [
+                                $class: 'CloneOption',
+                                shallow: false,
+                                noTags: false,
+                                honorRefspec: true
+                            ]
+                ]
                     ])
                 }
 
@@ -118,42 +127,137 @@ pipeline {
     }
 }
 
-        stage('03 - Gitleaks Secret Scan') {
-            steps {
-                sh '''
-                    set -eu
+        
+stage('03 - Gitleaks Secret Scan') {
+    steps {
+        sh '''
+            set -eu
 
-                    APP_DIR="${WORKSPACE}/App1"
-                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+            APP_DIR="${WORKSPACE}/App1"
+            REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                    echo "Running Gitleaks..."
+            echo "=========================================="
+            echo "GITLEAKS COMPREHENSIVE SECRET SCAN"
+            echo "=========================================="
 
-                    set +e
+            echo "Checking Gitleaks version..."
+            "${GITLEAKS}" version
 
-                    "${GITLEAKS}" detect \
-                        --source "${APP_DIR}" \
-                        --report-format json \
-                        --report-path "${REPORT_DIR}/gitleaks.json" \
-                        --exit-code 1 \
-                        --no-banner
+            if [ ! -d "${APP_DIR}/.git" ]; then
+                echo "ERROR: Git repository not found."
+                exit 1
+            fi
 
-                    RC=$?
+            # ==========================================
+            # 1. GIT HISTORY SECRET SCAN
+            # ==========================================
 
-                    set -e
+            echo ""
+            echo "Starting Git history scan..."
 
-                    if [ "${RC}" -eq 0 ]; then
-                        echo "Gitleaks completed: no leaks detected."
-                    elif [ "${RC}" -eq 1 ]; then
-                        echo "Gitleaks completed: secrets detected. Check report."
-                    else
-                        echo "Gitleaks execution failed with exit code ${RC}."
-                        exit "${RC}"
-                    fi
+            set +e
 
-                    test -f "${REPORT_DIR}/gitleaks.json"
-                '''
-            }
-        }
+            "${GITLEAKS}" git \
+                --log-opts="--all" \
+                --report-format json \
+                --report-path "${REPORT_DIR}/gitleaks-git-history.json" \
+                --redact \
+                --ignore-gitleaks-allow \
+                --max-decode-depth 5 \
+                --max-archive-depth 2 \
+                --exit-code 1 \
+                --no-banner \
+                "${APP_DIR}"
+
+            GIT_RC=$?
+
+            set -e
+
+            if [ "${GIT_RC}" -eq 0 ]; then
+                echo "Git history scan completed: No secrets detected."
+
+            elif [ "${GIT_RC}" -eq 1 ]; then
+                echo "WARNING: Secrets detected in Git history."
+
+            else
+                echo "ERROR: Git history scan failed. Exit code: ${GIT_RC}"
+                exit "${GIT_RC}"
+            fi
+
+            # ==========================================
+            # 2. CURRENT SOURCE CODE SECRET SCAN
+            # ==========================================
+
+            echo ""
+            echo "Starting source code directory scan..."
+
+            set +e
+
+            "${GITLEAKS}" dir \
+                --report-format json \
+                --report-path "${REPORT_DIR}/gitleaks-source-code.json" \
+                --redact \
+                --ignore-gitleaks-allow \
+                --max-decode-depth 5 \
+                --max-archive-depth 2 \
+                --exit-code 1 \
+                --no-banner \
+                "${APP_DIR}"
+
+            DIR_RC=$?
+
+            set -e
+
+            if [ "${DIR_RC}" -eq 0 ]; then
+                echo "Directory scan completed: No secrets detected."
+
+            elif [ "${DIR_RC}" -eq 1 ]; then
+                echo "WARNING: Secrets detected in source code."
+
+            else
+                echo "ERROR: Directory scan failed. Exit code: ${DIR_RC}"
+                exit "${DIR_RC}"
+            fi
+
+            # ==========================================
+            # 3. REPORT VERIFICATION
+            # ==========================================
+
+            echo ""
+            echo "Verifying Gitleaks reports..."
+
+            test -s "${REPORT_DIR}/gitleaks-git-history.json"
+            test -s "${REPORT_DIR}/gitleaks-source-code.json"
+
+            echo "Both Gitleaks reports generated successfully."
+
+            # ==========================================
+            # 4. FINAL SUMMARY
+            # ==========================================
+
+            echo ""
+            echo "=========================================="
+            echo "GITLEAKS SCAN SUMMARY"
+            echo "=========================================="
+
+            echo "Git history report:"
+            echo "${REPORT_DIR}/gitleaks-git-history.json"
+
+            echo ""
+            echo "Source code report:"
+            echo "${REPORT_DIR}/gitleaks-source-code.json"
+
+            if [ "${GIT_RC}" -eq 1 ] || [ "${DIR_RC}" -eq 1 ]; then
+                echo "WARNING: Secret findings detected."
+                echo "Please review the generated reports."
+            else
+                echo "No secrets detected in either scan."
+            fi
+
+            echo "=========================================="
+        '''
+    }
+}
 
         stage('04 - Snyk Dependency Scan') {
     steps {
