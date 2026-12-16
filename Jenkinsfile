@@ -57,275 +57,278 @@ pipeline {
         }
 
         stage('02 - GitHub Checkout') {
-    steps {
-        dir('App1') {
-            checkout([
-                $class: 'GitSCM',
-                branches: [[name: "*/${GITHUB_BRANCH}"]],
-                userRemoteConfigs: [[
-                    url: GITHUB_REPO,
-                    credentialsId: 'github-ssh',
-                    refspec: '+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*'
-                ]],
-                extensions: [
-                    [$class: 'CloneOption',
-                     shallow: false,
-                     noTags: false,
-                     honorRefspec: true]
-                ]
-            ])
+            steps {
+                dir('App1') {
+                    checkout([
+                        $class: 'GitSCM',
+                        branches: [[name: "*/${GITHUB_BRANCH}"]],
+                        userRemoteConfigs: [[
+                            url: GITHUB_REPO,
+                            credentialsId: 'github-ssh',
+                            refspec: '+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*'
+                        ]],
+                        extensions: [
+                            [
+                                $class: 'CloneOption',
+                                shallow: false,
+                                noTags: false,
+                                honorRefspec: true
+                            ]
+                        ]
+                    ])
+                }
+            }
         }
 
-        		stage('Python Dependency Installation') {
-    steps {
-        sh '''
-            set -e
+        stage('Python Dependency Installation') {
+            steps {
+                sh '''
+                    set -e
 
-            echo "======================================"
-            echo "PYTHON ENVIRONMENT CONFIGURATION"
-            echo "======================================"
+                    echo "======================================"
+                    echo "PYTHON ENVIRONMENT CONFIGURATION"
+                    echo "======================================"
 
-            cd App1/backend
+                    cd App1/backend
 
-            UV=/home/devsecops-agent/.local/bin/uv
+                    UV=/home/devsecops-agent/.local/bin/uv
 
-            echo "Installing Python 3.12..."
+                    echo "Installing Python 3.12..."
 
-            $UV python install 3.12
+                    $UV python install 3.12
 
-            echo "Creating Python virtual environment..."
+                    echo "Creating Python virtual environment..."
 
-            rm -rf .venv
+                    rm -rf .venv
 
-            $UV venv --python 3.12 .venv
+                    $UV venv --python 3.12 .venv
 
-            echo "Checking Python version..."
+                    echo "Checking Python version..."
 
-            .venv/bin/python --version
+                    .venv/bin/python --version
 
-            echo "Installing Python dependencies..."
+                    echo "Installing Python dependencies..."
 
-            $UV pip install --python .venv/bin/python --upgrade pip
+                    $UV pip install --python .venv/bin/python --upgrade pip
 
-            $UV pip install --python .venv/bin/python -r requirements.txt
+                    $UV pip install --python .venv/bin/python -r requirements.txt
 
-            echo "Verifying FastAPI..."
+                    echo "Verifying FastAPI..."
 
-            .venv/bin/python -c "import fastapi, pydantic, sqlalchemy; print('Python dependencies installed successfully')"
+                    .venv/bin/python -c "import fastapi, pydantic, sqlalchemy; print('Python dependencies installed successfully')"
 
-            echo "Python environment setup completed."
-        '''
-    }
-}
+                    echo "Python environment setup completed."
+                '''
+            }
+        }
 
-        
-stage('03 - Gitleaks Secret Scan') {
-    steps {
-        sh '''
-            set -eu
+        stage('03 - Gitleaks Secret Scan') {
+            steps {
+                sh '''
+                    set -eu
 
-            APP_DIR="${WORKSPACE}/App1"
-            REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+                    APP_DIR="${WORKSPACE}/App1"
+                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-            echo "=========================================="
-            echo "GITLEAKS COMPREHENSIVE SECRET SCAN"
-            echo "=========================================="
+                    echo "=========================================="
+                    echo "GITLEAKS COMPREHENSIVE SECRET SCAN"
+                    echo "=========================================="
 
-            echo "Checking Gitleaks version..."
-            "${GITLEAKS}" version
+                    echo "Checking Gitleaks version..."
+                    "${GITLEAKS}" version
 
-            if [ ! -d "${APP_DIR}/.git" ]; then
-                echo "ERROR: Git repository not found."
-                exit 1
-            fi
+                    if [ ! -d "${APP_DIR}/.git" ]; then
+                        echo "ERROR: Git repository not found."
+                        exit 1
+                    fi
 
-            # ==========================================
-            # 1. GIT HISTORY SECRET SCAN
-            # ==========================================
+                    # ==========================================
+                    # 1. GIT HISTORY SECRET SCAN
+                    # ==========================================
 
-            echo ""
-            echo "Starting Git history scan..."
+                    echo ""
+                    echo "Starting Git history scan..."
 
-            set +e
+                    set +e
 
-            "${GITLEAKS}" git \
-                --log-opts="--all" \
-                --report-format json \
-                --report-path "${REPORT_DIR}/gitleaks-git-history.json" \
-                --redact \
-                --ignore-gitleaks-allow \
-                --max-decode-depth 5 \
-                --max-archive-depth 2 \
-                --exit-code 1 \
-                --no-banner \
-                "${APP_DIR}"
+                    "${GITLEAKS}" git \
+                        --log-opts="--all" \
+                        --report-format json \
+                        --report-path "${REPORT_DIR}/gitleaks-git-history.json" \
+                        --redact \
+                        --ignore-gitleaks-allow \
+                        --max-decode-depth 5 \
+                        --max-archive-depth 2 \
+                        --exit-code 1 \
+                        --no-banner \
+                        "${APP_DIR}"
 
-            GIT_RC=$?
+                    GIT_RC=$?
 
-            set -e
+                    set -e
 
-            if [ "${GIT_RC}" -eq 0 ]; then
-                echo "Git history scan completed: No secrets detected."
+                    if [ "${GIT_RC}" -eq 0 ]; then
+                        echo "Git history scan completed: No secrets detected."
 
-            elif [ "${GIT_RC}" -eq 1 ]; then
-                echo "WARNING: Secrets detected in Git history."
+                    elif [ "${GIT_RC}" -eq 1 ]; then
+                        echo "WARNING: Secrets detected in Git history."
 
-            else
-                echo "ERROR: Git history scan failed. Exit code: ${GIT_RC}"
-                exit "${GIT_RC}"
-            fi
+                    else
+                        echo "ERROR: Git history scan failed. Exit code: ${GIT_RC}"
+                        exit "${GIT_RC}"
+                    fi
 
-            # ==========================================
-            # 2. CURRENT SOURCE CODE SECRET SCAN
-            # ==========================================
+                    # ==========================================
+                    # 2. CURRENT SOURCE CODE SECRET SCAN
+                    # ==========================================
 
-            echo ""
-            echo "Starting source code directory scan..."
+                    echo ""
+                    echo "Starting source code directory scan..."
 
-            set +e
+                    set +e
 
-            "${GITLEAKS}" dir \
-                --report-format json \
-                --report-path "${REPORT_DIR}/gitleaks-source-code.json" \
-                --redact \
-                --ignore-gitleaks-allow \
-                --max-decode-depth 5 \
-                --max-archive-depth 2 \
-                --exit-code 1 \
-                --no-banner \
-                "${APP_DIR}"
+                    "${GITLEAKS}" dir \
+                        --report-format json \
+                        --report-path "${REPORT_DIR}/gitleaks-source-code.json" \
+                        --redact \
+                        --ignore-gitleaks-allow \
+                        --max-decode-depth 5 \
+                        --max-archive-depth 2 \
+                        --exit-code 1 \
+                        --no-banner \
+                        "${APP_DIR}"
 
-            DIR_RC=$?
+                    DIR_RC=$?
 
-            set -e
+                    set -e
 
-            if [ "${DIR_RC}" -eq 0 ]; then
-                echo "Directory scan completed: No secrets detected."
+                    if [ "${DIR_RC}" -eq 0 ]; then
+                        echo "Directory scan completed: No secrets detected."
 
-            elif [ "${DIR_RC}" -eq 1 ]; then
-                echo "WARNING: Secrets detected in source code."
+                    elif [ "${DIR_RC}" -eq 1 ]; then
+                        echo "WARNING: Secrets detected in source code."
 
-            else
-                echo "ERROR: Directory scan failed. Exit code: ${DIR_RC}"
-                exit "${DIR_RC}"
-            fi
+                    else
+                        echo "ERROR: Directory scan failed. Exit code: ${DIR_RC}"
+                        exit "${DIR_RC}"
+                    fi
 
-            # ==========================================
-            # 3. REPORT VERIFICATION
-            # ==========================================
+                    # ==========================================
+                    # 3. REPORT VERIFICATION
+                    # ==========================================
 
-            echo ""
-            echo "Verifying Gitleaks reports..."
+                    echo ""
+                    echo "Verifying Gitleaks reports..."
 
-            test -s "${REPORT_DIR}/gitleaks-git-history.json"
-            test -s "${REPORT_DIR}/gitleaks-source-code.json"
+                    test -s "${REPORT_DIR}/gitleaks-git-history.json"
+                    test -s "${REPORT_DIR}/gitleaks-source-code.json"
 
-            echo "Both Gitleaks reports generated successfully."
+                    echo "Both Gitleaks reports generated successfully."
 
-            # ==========================================
-            # 4. FINAL SUMMARY
-            # ==========================================
+                    # ==========================================
+                    # 4. FINAL SUMMARY
+                    # ==========================================
 
-            echo ""
-            echo "=========================================="
-            echo "GITLEAKS SCAN SUMMARY"
-            echo "=========================================="
+                    echo ""
+                    echo "=========================================="
+                    echo "GITLEAKS SCAN SUMMARY"
+                    echo "=========================================="
 
-            echo "Git history report:"
-            echo "${REPORT_DIR}/gitleaks-git-history.json"
+                    echo "Git history report:"
+                    echo "${REPORT_DIR}/gitleaks-git-history.json"
 
-            echo ""
-            echo "Source code report:"
-            echo "${REPORT_DIR}/gitleaks-source-code.json"
+                    echo ""
+                    echo "Source code report:"
+                    echo "${REPORT_DIR}/gitleaks-source-code.json"
 
-            if [ "${GIT_RC}" -eq 1 ] || [ "${DIR_RC}" -eq 1 ]; then
-                echo "WARNING: Secret findings detected."
-                echo "Please review the generated reports."
-            else
-                echo "No secrets detected in either scan."
-            fi
+                    if [ "${GIT_RC}" -eq 1 ] || [ "${DIR_RC}" -eq 1 ]; then
+                        echo "WARNING: Secret findings detected."
+                        echo "Please review the generated reports."
+                    else
+                        echo "No secrets detected in either scan."
+                    fi
 
-            echo "=========================================="
-        '''
-    }
-}
+                    echo "=========================================="
+                '''
+            }
+        }
 
         stage('04 - Snyk Dependency Scan') {
-    steps {
-        withCredentials([
-            string(
-                credentialsId: 'snyk-token',
-                variable: 'SNYK_TOKEN'
-            )
-        ]) {
-            sh '''
-                set -eu
+            steps {
+                withCredentials([
+                    string(
+                        credentialsId: 'snyk-token',
+                        variable: 'SNYK_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
 
-                APP_DIR="${WORKSPACE}/App1"
-                BACKEND_DIR="${APP_DIR}/backend"
-                REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
+                        APP_DIR="${WORKSPACE}/App1"
+                        BACKEND_DIR="${APP_DIR}/backend"
+                        REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                mkdir -p "${REPORT_DIR}"
+                        mkdir -p "${REPORT_DIR}"
 
-                echo "=========================================="
-                echo "SNYK DEPENDENCY SCAN"
-                echo "=========================================="
+                        echo "=========================================="
+                        echo "SNYK DEPENDENCY SCAN"
+                        echo "=========================================="
 
-                echo "Preparing Python environment..."
+                        echo "Preparing Python environment..."
 
-                cd "${BACKEND_DIR}"
+                        cd "${BACKEND_DIR}"
 
-                # Create Python virtual environment
-                python3 -m venv .venv
+                        # Create Python virtual environment
+                        python3 -m venv .venv
 
-                # Activate virtual environment
-                . .venv/bin/activate
+                        # Activate virtual environment
+                        . .venv/bin/activate
 
-                # Upgrade pip
-                python -m pip install --upgrade pip
+                        # Upgrade pip
+                        python -m pip install --upgrade pip
 
-                # Install backend dependencies
-                pip install -r requirements.txt
+                        # Install backend dependencies
+                        pip install -r requirements.txt
 
-                echo "Python dependencies installed successfully."
+                        echo "Python dependencies installed successfully."
 
-                echo "Running Snyk dependency scan..."
+                        echo "Running Snyk dependency scan..."
 
-                cd "${APP_DIR}"
+                        cd "${APP_DIR}"
 
-                set +e
+                        set +e
 
-                "${SNYK}" test \
-                    --all-projects \
-                    --fail-fast \
-                    --detection-depth=5 \
-                    --exclude=.git,node_modules,.next,.venv \
-                    --command=python \
-                    --json-file-output="${REPORT_DIR}/snyk.json"
+                        "${SNYK}" test \
+                            --all-projects \
+                            --fail-fast \
+                            --detection-depth=5 \
+                            --exclude=.git,node_modules,.next,.venv \
+                            --command=python \
+                            --json-file-output="${REPORT_DIR}/snyk.json"
 
-                RC=$?
+                        RC=$?
 
-                set -e
+                        set -e
 
-                if [ "${RC}" -eq 0 ]; then
-                    echo "Snyk completed: no vulnerabilities found."
+                        if [ "${RC}" -eq 0 ]; then
+                            echo "Snyk completed: no vulnerabilities found."
 
-                elif [ "${RC}" -eq 1 ]; then
-                    echo "Snyk completed: vulnerabilities found. Check report."
+                        elif [ "${RC}" -eq 1 ]; then
+                            echo "Snyk completed: vulnerabilities found. Check report."
 
-                else
-                    echo "Snyk scan failed with exit code ${RC}."
-                    exit "${RC}"
-                fi
+                        else
+                            echo "Snyk scan failed with exit code ${RC}."
+                            exit "${RC}"
+                        fi
 
-                test -s "${REPORT_DIR}/snyk.json"
+                        test -s "${REPORT_DIR}/snyk.json"
 
-                echo "Snyk JSON report generated successfully."
-                echo "Report: ${REPORT_DIR}/snyk.json"
-            '''
+                        echo "Snyk JSON report generated successfully."
+                        echo "Report: ${REPORT_DIR}/snyk.json"
+                    '''
+                }
+            }
         }
-    }
-}
 
         stage('05 - Fortify SAST') {
             steps {
