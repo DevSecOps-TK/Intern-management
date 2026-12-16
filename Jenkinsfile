@@ -68,12 +68,10 @@ pipeline {
                             refspec: '+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*'
                         ]],
                         extensions: [
-                            [
-                                $class: 'CloneOption',
-                                shallow: false,
-                                noTags: false,
-                                honorRefspec: true
-                            ]
+                    [$class: 'CloneOption',
+                     shallow: false,
+                     noTags: false,
+                     honorRefspec: true]
                 ]
                     ])
                 }
