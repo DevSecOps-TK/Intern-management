@@ -57,30 +57,23 @@ pipeline {
         }
 
         stage('02 - GitHub Checkout') {
-            steps {
-                dir('App1') {
-                    checkout([
-                        $class: 'GitSCM',
-                        branches: [[name: "*/${GITHUB_BRANCH}"]],
-                        userRemoteConfigs: [[
-                            url: GITHUB_REPO,
-                            credentialsId: 'github-ssh'
-                            refspec: '+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*'
-                        ]],
-                        extensions: [
+    steps {
+        dir('App1') {
+            checkout([
+                $class: 'GitSCM',
+                branches: [[name: "*/${GITHUB_BRANCH}"]],
+                userRemoteConfigs: [[
+                    url: GITHUB_REPO,
+                    credentialsId: 'github-ssh',
+                    refspec: '+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*'
+                ]],
+                extensions: [
                     [$class: 'CloneOption',
                      shallow: false,
                      noTags: false,
                      honorRefspec: true]
                 ]
-                    ])
-                }
-
-                sh '''
-                    echo "Checkout completed."
-                    ls -la "${WORKSPACE}/App1"
-                '''
-            }
+            ])
         }
 
         		stage('Python Dependency Installation') {
