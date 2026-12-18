@@ -330,45 +330,83 @@ pipeline {
             }
         }
 
-        stage('05 - Fortify SAST') {
-            steps {
-                sh '''
-                    set -eu
+        
+stage('05 - Fortify SAST') {
+    steps {
+        sh '''
+            set -eu
 
-                    APP_DIR="${WORKSPACE}/App1"
-                    REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
-                    FPR_FILE="${REPORT_DIR}/fortify.fpr"
+            APP_DIR="${WORKSPACE}/App1"
+            REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                    echo "Running Fortify SAST..."
+            FORTIFY_SCRIPT="/opt/devsecops/fortify-scripts/App1/fortify-scan.sh"
+            RUNTIME_SCRIPT="${REPORT_DIR}/fortify-scan-runtime.sh"
+            FPR_FILE="${REPORT_DIR}/fortify.fpr"
 
-                    cd "${APP_DIR}"
+            echo "=========================================="
+            echo "FORTIFY SCANWIZARD SAST SCAN"
+            echo "=========================================="
 
-                    echo "Cleaning previous Fortify build data..."
+            # Validate required paths
+            if [ ! -d "${APP_DIR}" ]; then
+                echo "ERROR: Application source directory not found."
+                exit 1
+            fi
 
-                    "${FORTIFY_HOME}/sourceanalyzer" \
-                        -b "${FORTIFY_BUILD_ID}" \
-                        -clean
+            if [ ! -f "${FORTIFY_SCRIPT}" ]; then
+                echo "ERROR: Original ScanWizard script not found."
+                exit 1
+            fi
 
-                    echo "Translating source code..."
+            if [ ! -x "${FORTIFY_HOME}/sourceanalyzer" ]; then
+                echo "ERROR: Fortify SourceAnalyzer not found."
+                exit 1
+            fi
 
-                    "${FORTIFY_HOME}/sourceanalyzer" \
-                        -b "${FORTIFY_BUILD_ID}" \
-                        .
+            mkdir -p "${REPORT_DIR}"
 
-                    echo "Starting Fortify scan..."
+            # Create a temporary copy.
+            # The original ScanWizard script remains unchanged.
+            cp "${FORTIFY_SCRIPT}" "${RUNTIME_SCRIPT}"
 
-                    "${FORTIFY_HOME}/sourceanalyzer" \
-                        -b "${FORTIFY_BUILD_ID}" \
-                        -scan \
-                        -f "${FPR_FILE}"
+            # Configure the temporary copy for Jenkins.
+            sed -i \
+                -e "s|^SOURCEANALYZER=.*|SOURCEANALYZER=\"${FORTIFY_HOME}/sourceanalyzer\"|" \
+                -e "s|^FPR=.*|FPR=\"${FPR_FILE}\"|" \
+                -e "s|^BUILDID=.*|BUILDID=\"${FORTIFY_BUILD_ID}\"|" \
+                -e "s|^ARGFILE=.*|ARGFILE=\"${REPORT_DIR}/FortifyApp1.sh.args\"|" \
+                -e "s|^BYTECODE_ARGFILE=.*|BYTECODE_ARGFILE=\"${REPORT_DIR}/FortifyApp1.sh.bytecode.args\"|" \
+                -e "s|^OLDFILENUMBER=.*|OLDFILENUMBER=\"/opt/devsecops/fortify-scripts/App1/FortifyApp1.sh.fileno\"|" \
+                -e "s|^PROJECTROOT0=.*|PROJECTROOT0=\"${APP_DIR}\"|" \
+                -e 's|^set SCANSWITCHES=.*|SCANSWITCHES="-Dcom.fortify.sca.Phase0HigherOrder.Languages=javascript,typescript ${SCANSWITCHES}"|' \
+                -e 's/; exit;/; exit 1;/g' \
+                -e 's/^[[:space:]]*exit[[:space:]]*$/    exit 1/' \
+                "${RUNTIME_SCRIPT}"
 
-                    test -s "${FPR_FILE}"
+            chmod 700 "${RUNTIME_SCRIPT}"
 
-                    echo "Fortify report generated:"
-                    echo "${FPR_FILE}"
-                '''
-            }
-        }
+            echo "Application source: ${APP_DIR}"
+            echo "Runtime script: ${RUNTIME_SCRIPT}"
+            echo "Fortify build ID: ${FORTIFY_BUILD_ID}"
+            echo "FPR output: ${FPR_FILE}"
+
+            # Execute the temporary ScanWizard script.
+            sh "${RUNTIME_SCRIPT}"
+
+            # Verify the generated report.
+            if [ ! -s "${FPR_FILE}" ]; then
+                echo "ERROR: Fortify FPR report was not generated."
+                exit 1
+            fi
+
+            echo "=========================================="
+            echo "FORTIFY SCAN COMPLETED"
+            echo "=========================================="
+
+            ls -lh "${FPR_FILE}"
+        '''
+    }
+}
 
         stage('06 - Docker Image Build') {
             steps {
