@@ -383,6 +383,9 @@ stage('05 - Fortify SAST') {
                 -e 's/^[[:space:]]*exit[[:space:]]*$/    exit 1/' \
                 "${RUNTIME_SCRIPT}"
 
+                # Remove empty Java classpath argument from temporary script.
+                sed -i '/^# ARGS "-cp"$/d' "${RUNTIME_SCRIPT}"
+
             chmod 700 "${RUNTIME_SCRIPT}"
 
             echo "Application source: ${APP_DIR}"
