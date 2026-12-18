@@ -339,7 +339,7 @@ stage('05 - Fortify SAST') {
             APP_DIR="${WORKSPACE}/App1"
             REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-            FORTIFY_SCRIPT="/opt/devsecops/fortify-scripts/App1/fortify-scan.sh"
+            FORTIFY_SCRIPT="/opt/devsecops/fortify-scripts/FortifyApp1.sh"
             RUNTIME_SCRIPT="${REPORT_DIR}/fortify-scan-runtime.sh"
             FPR_FILE="${REPORT_DIR}/fortify.fpr"
 
@@ -376,7 +376,7 @@ stage('05 - Fortify SAST') {
                 -e "s|^BUILDID=.*|BUILDID=\"${FORTIFY_BUILD_ID}\"|" \
                 -e "s|^ARGFILE=.*|ARGFILE=\"${REPORT_DIR}/FortifyApp1.sh.args\"|" \
                 -e "s|^BYTECODE_ARGFILE=.*|BYTECODE_ARGFILE=\"${REPORT_DIR}/FortifyApp1.sh.bytecode.args\"|" \
-                -e "s|^OLDFILENUMBER=.*|OLDFILENUMBER=\"/opt/devsecops/fortify-scripts/App1/FortifyApp1.sh.fileno\"|" \
+                -e "s|^OLDFILENUMBER=.*|OLDFILENUMBER=\"/opt/devsecops/fortify-scripts/FortifyApp1.sh.fileno\"|" \
                 -e "s|^PROJECTROOT0=.*|PROJECTROOT0=\"${APP_DIR}\"|" \
                 -e 's|^set SCANSWITCHES=.*|SCANSWITCHES="-Dcom.fortify.sca.Phase0HigherOrder.Languages=javascript,typescript ${SCANSWITCHES}"|' \
                 -e 's/; exit;/; exit 1;/g' \
