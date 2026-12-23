@@ -12,7 +12,6 @@ pipeline {
     }
 
     environment {
-
         // GitHub repository details
         GITHUB_REPO = 'git@github.com:DevSecOps-TK/Intern-management.git'
         GITHUB_BRANCH = 'main'
@@ -61,8 +60,12 @@ pipeline {
                 dir('App1') {
                     checkout([
                         $class: 'GitSCM',
-                        branches: [[name: "*/${GITHUB_BRANCH}"]],
-                        userRemoteConfigs: [[
+                        branches: [
+                            [name: "*/${GITHUB_BRANCH}"
+                            ]
+                        ],
+                        userRemoteConfigs: [
+                            [
                             url: GITHUB_REPO,
                             credentialsId: 'github-ssh',
                             refspec: '+refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*'
@@ -78,51 +81,41 @@ pipeline {
                     ])
                 }
             }
+                            
         }
+                            
 
-        stage('Python Dependency Installation') {
+        
+          stage('03 - Legitify Repository Scan') {
             steps {
-                sh '''
-                    set -e
+                withCredentials([
+                    string(
+                        credentialsId: 'legitify-token',
+                        variable: 'SCM_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
 
-                    echo "======================================"
-                    echo "PYTHON ENVIRONMENT CONFIGURATION"
-                    echo "======================================"
+                        REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
 
-                    cd App1/backend
+                        echo "Running Legitify repository scan..."
 
-                    UV=/home/devsecops-agent/.local/bin/uv
+                        "${LEGITIFY}" analyze \
+                            --repo "DevSecOps-TK/Intern-management" \
+                            --namespace repository \
+                            --output-format json \
+                            --output-file "${REPORT_DIR}/legitify.json" \
+                            --error-file "${REPORT_DIR}/legitify-error.log"
 
-                    echo "Installing Python 3.12..."
+                        test -s "${REPORT_DIR}/legitify.json"
 
-                    $UV python install 3.12
-
-                    echo "Creating Python virtual environment..."
-
-                    rm -rf .venv
-
-                    $UV venv --python 3.12 .venv
-
-                    echo "Checking Python version..."
-
-                    .venv/bin/python --version
-
-                    echo "Installing Python dependencies..."
-
-                    $UV pip install --python .venv/bin/python --upgrade pip
-
-                    $UV pip install --python .venv/bin/python -r requirements.txt
-
-                    echo "Verifying FastAPI..."
-
-                    .venv/bin/python -c "import fastapi, pydantic, sqlalchemy; print('Python dependencies installed successfully')"
-
-                    echo "Python environment setup completed."
-                '''
+                        echo "Legitify scan completed."
+                    '''
+                }
             }
         }
-
-        stage('03 - Gitleaks Secret Scan') {
+        stage('04 - Gitleaks Secret Scan') {
             steps {
                 sh '''
                     set -eu
@@ -252,8 +245,49 @@ pipeline {
                 '''
             }
         }
+        stage('Python Dependency Installation') {
+            steps {
+                sh '''
+                    set -e
 
-        stage('04 - Snyk Dependency Scan') {
+                    echo "======================================"
+                    echo "PYTHON ENVIRONMENT CONFIGURATION"
+                    echo "======================================"
+
+                    cd App1/backend
+
+                    UV=/home/devsecops-agent/.local/bin/uv
+
+                    echo "Installing Python 3.12..."
+
+                    $UV python install 3.12
+
+                    echo "Creating Python virtual environment..."
+
+                    rm -rf .venv
+
+                    $UV venv --python 3.12 .venv
+
+                    echo "Checking Python version..."
+
+                    .venv/bin/python --version
+
+                    echo "Installing Python dependencies..."
+
+                    $UV pip install --python .venv/bin/python --upgrade pip
+
+                    $UV pip install --python .venv/bin/python -r requirements.txt
+
+                    echo "Verifying FastAPI..."
+
+                    .venv/bin/python -c "import fastapi, pydantic, sqlalchemy; print('Python dependencies installed successfully')"
+
+                    echo "Python environment setup completed."
+                '''
+            }
+        }
+
+        stage('05 - Snyk Dependency Scan') {
             steps {
                 withCredentials([
                     string(
@@ -331,7 +365,7 @@ pipeline {
         }
 
         
-stage('05 - Fortify SAST') {
+stage('06 - Fortify SAST') {
     steps {
         sh '''
             set -eu
@@ -411,7 +445,7 @@ stage('05 - Fortify SAST') {
     }
 }
 
-        stage('06 - Docker Image Build') {
+        stage('07 - Docker Image Build') {
             steps {
                 sh '''
                     set -eu
@@ -440,7 +474,7 @@ stage('05 - Fortify SAST') {
             }
         }
 
-        stage('07 - Trivy Image Scan') {
+        stage('08 - Trivy Image Scan') {
             steps {
                 sh '''
                     set -eu
@@ -474,7 +508,7 @@ stage('05 - Fortify SAST') {
             }
         }
 
-        stage('08 - Syft SBOM Generation') {
+        stage('09 - Syft SBOM Generation') {
             steps {
                 sh '''
                     set -eu
@@ -502,35 +536,7 @@ stage('05 - Fortify SAST') {
             }
         }
 
-        stage('09 - Legitify Repository Scan') {
-            steps {
-                withCredentials([
-                    string(
-                        credentialsId: 'legitify-token',
-                        variable: 'SCM_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        set -eu
-
-                        REPORT_DIR="${REPORT_ROOT}/build-${BUILD_NUMBER}"
-
-                        echo "Running Legitify repository scan..."
-
-                        "${LEGITIFY}" analyze \
-                            --repo "DevSecOps-TK/Intern-management" \
-                            --namespace repository \
-                            --output-format json \
-                            --output-file "${REPORT_DIR}/legitify.json" \
-                            --error-file "${REPORT_DIR}/legitify-error.log"
-
-                        test -s "${REPORT_DIR}/legitify.json"
-
-                        echo "Legitify scan completed."
-                    '''
-                }
-            }
-        }
+        
 
         stage('10 - Report Verification') {
             steps {
